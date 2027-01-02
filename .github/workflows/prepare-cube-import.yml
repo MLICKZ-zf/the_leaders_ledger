@@ -1,0 +1,40 @@
+name: Prepare cube import
+on:
+  push:
+    branches: [phase-2/cube-import]
+    paths:
+      - scripts/prepare_cube_import.py
+      - .github/workflows/prepare-cube-import.yml
+  workflow_dispatch:
+    inputs:
+      include_wastes:
+        description: Include Wastes as a provisional supplied basic option
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify importer without network
+        run: python3 scripts/prepare_cube_import.py --self-test
+      - name: Fetch and validate cube inventory
+        env:
+          INCLUDE_WASTES: ${{ inputs.include_wastes }}
+        run: |
+          if [ "$INCLUDE_WASTES" = "true" ]; then
+            python3 scripts/prepare_cube_import.py --include-wastes
+          else
+            python3 scripts/prepare_cube_import.py
+          fi
+      - name: Save review and SQL package
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: initial-cube-import
+          path: import-output/
+          if-no-files-found: warn
+          retention-days: 14

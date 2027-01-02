@@ -3,7 +3,7 @@
 Status: product decisions approved in project conversation; detailed technical contracts remain subject to implementation verification.
 
 ## Cube and drafting
-- Current authoritative membership sources: https://archidekt.com/decks/24967657/tiny_leaders_cube_leaders and https://archidekt.com/decks/25430177/tiny_leaders_cube_cards. Import and reconcile exact membership before publishing the initial cube version. The working regular-cube count is 900 (from prior project discussion); it must be verified at import. The explicitly confirmed leader pool is 90 actual legendary creature leaders, five Add-a-Color cards and five enhancements, 100 total. Supplied basic lands are separate.
+- Current authoritative membership sources: https://archidekt.com/decks/24967657/tiny_leaders_cube_leaders and https://archidekt.com/decks/25430177/tiny_leaders_cube_cards. Import and reconcile exact membership before publishing the initial cube version. The Module 2B live audit verified 900 regular cards. The explicitly confirmed leader pool is 90 official leader cards, five Add-a-Color cards and five enhancements, 100 total. Supplied basic lands are separate.
 - Default eight players, maximum twelve, one pod; one leader pack of eight per player, followed by five regular packs of fifteen. Leader pack count fixed at one; size and regular pack quantities/sizes configurable. Validate capacity against published membership, not constants. All draftable card ownership is singleton; supplied basics exempt.
 - Physical drafting only: no individual picks recorded. Players expected to draft responsibly; complete leader pools must contain at least one actual eligible leader. No software reassignment of physically drafted cards.
 - Whole-pack timer, default ten minutes each, manually started by host; default leader left, regular L/R/L/R/L; host may override. Six allotted ten-minute windows exclude pauses, extensions and transitions. Manual progression first; optional automatic completion/expiration behaviors may be added without automatically starting next pack under default rules.
@@ -15,6 +15,14 @@ Status: product decisions approved in project conversation; detailed technical c
 - Enhancements: Seeing Double, Leader's Aura, Leader's Medallion, Leader's Cloak, Leader's Mutation. Face up in draft, one registered slot each if used, begin in command zone. Four permanents may be cast free at start of game; Seeing Double only during first leader cast. All have ward — pay 3 life. Aura benefit limited to monocolored leader. Preserve original text from supplied photo and approved clarifications; do not infer further gameplay rules from abbreviated descriptions.
 - Selected leader and all applied custom cards fixed throughout competition. No custom cards in sideboard. Cost reducers do not lower MV for registration eligibility. Exact representation: 1 leader + drafted ordinary main cards + supplied main basics + applied enhancements = 50.
 - Host may authorize logged unlock before simultaneous reveal. Exceptional post-reveal correction only, retaining immutable earlier revisions and audit history.
+
+## Approved Module 2B exceptions
+- Eligible official leaders may include legendary Vehicles or Spacecraft with printed power and toughness, provided they belong to the leader pool and meet the normal MV limit.
+- Bushi Tenderfoot // Kenzo the Hardhearted is an explicit eligible leader.
+- The Reaper, King No More is an explicit selected-leader MV exception (official MV 6); no Add-a-Color cards may be applied. Its exception does not extend to main deck or sideboard.
+- Cogwork Librarian (official MV 4) may be drafted and registered in a main deck or sideboard.
+- Only Plains, Island, Swamp, Mountain and Forest are separately supplied. No unlimited Wastes or snow basics.
+- Preserve official metadata and store approved exceptions by card identity and ruleset. Enforce them in the future registration validator.
 
 ## Access and reveals
 - Invite-only persistent email/password accounts; private member data on public static frontend. Administrative account and personal player account are separate identities; host device is not a participant. Optional co-hosts; secondary official can adjudicate a host's personal match. Read-only tabletop display session, distinct from event joining or host privileges.
@@ -35,4 +43,4 @@ Status: product decisions approved in project conversation; detailed technical c
 ## Technical decisions and deferred details
 - React/TypeScript/Vite on GitHub Pages; Supabase Auth, PostgreSQL, Realtime, controlled database routines. Git migrations and automated tests. No real private data or privileged keys in source repository.
 - Database design: private draft/deck tables, least-privilege API, event-scoped staff/participant roles, safe published projections and transactional reveals. Exact policies require security tests.
-- Deferred implementation choices: exact invitation/onboarding and SMTP mechanism; collision handling that minimizes draft-information leakage; exceptional correction process; exact tiebreakers, bye policy, timed extra-turn operational details and optional timed elimination; archetype choices; exact supplied basic-land options and card-specific metadata; spectator session delivery. These must be resolved in their modules, not silently assumed.
+- Deferred implementation choices: exact invitation/onboarding and SMTP mechanism; collision handling that minimizes draft-information leakage; exceptional correction process; exact tiebreakers, bye policy, timed extra-turn operational details and optional timed elimination; archetype choices; spectator session delivery. These must be resolved in their modules, not silently assumed.
