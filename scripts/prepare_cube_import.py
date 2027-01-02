@@ -89,7 +89,7 @@ def types(card):
     tokens = set(front.split())
     return type_line, tokens
 
-def normalize_official(card, source):
+def normalize_official(card, source, issues):
     oid = ident(card["oracle_id"])
     pid = ident(card["id"])
     cid = stable("oracle:" + oid)
@@ -101,12 +101,15 @@ def normalize_official(card, source):
     mana_value = card["cmc"]
     require(isinstance(mana_value, (int, float)) and 0 <= mana_value < 1000, "Invalid mana value")
     section = source["section"]
-    require("paper" in card.get("games", []), f"Not a paper printing: {card['name']}")
-    require(section != "leader" or (leader and mana_value <= 3), f"Ineligible leader: {card['name']}")
-    require(section != "regular" or not leader, f"Legendary creature in regular pool: {card['name']}")
-    require(section == "basic" or not basic, f"Draftable basic land: {card['name']}")
-    require(section != "basic" or basic, f"Supplied land is not basic: {card['name']}")
-    require(land or mana_value <= 3, f"Mana value exceeds 3: {card['name']} ({mana_value})")
+    for condition, message in [
+        ("paper" in card.get("games", []), "Not a paper printing"),
+        (section != "leader" or (leader and mana_value <= 3), "Ineligible leader under current legendary-creature rule"),
+        (section != "regular" or not leader, "Legendary creature in regular pool"),
+        (section == "basic" or not basic, "Draftable basic land"),
+        (section != "basic" or basic, "Supplied land is not basic"),
+        (land or mana_value <= 3, "Mana value exceeds 3")]:
+        if not condition:
+            issues.append(f"{message}: {card['name']} | {section} | {type_line} | MV {mana_value}")
     faces = card.get("card_faces", [])
     require(isinstance(faces, list), "Invalid card faces")
     require("colors" in card or bool(faces), f"Missing printed colors: {card['name']}")
@@ -253,9 +256,12 @@ select v.version_label,v.status,
  group by v.id,v.version_label,v.status;
 """
 
-def write_outputs(out, rows, sources, warnings):
+def write_outputs(out, rows, sources, warnings, issues):
     rows = sorted(rows, key=lambda x: (x["section"], x["name"], x["id"]))
-    require(len({x["id"] for x in rows}) == len(rows), "Duplicate Oracle/custom identity across lists or basic options")
+    duplicates = collections.Counter(x["id"] for x in rows)
+    for row in rows:
+        if duplicates[row["id"]] > 1:
+            issues.append(f"Duplicate card identity: {row['name']} | {row['section']}")
     counts = collections.Counter((x["section"], x["source"]) for x in rows)
     require(counts[("leader","scryfall")]==90 and counts[("leader","custom")]==10
             and counts[("regular","scryfall")]==900, "Unexpected final inventory")
@@ -271,7 +277,7 @@ def write_outputs(out, rows, sources, warnings):
         for row in rows:
             writer.writerow({**row,"categories":"; ".join(row["categories"])})
     regular_lands = sum(x["is_land"] and x["section"]=="regular" for x in rows)
-    report = ["# Initial cube import review", "", "STATUS: PREPARED — NOT PUBLISHED", "",
+    report = ["# Initial cube import review", "", ("STATUS: BLOCKED — RULE REVIEW REQUIRED" if issues else "STATUS: PREPARED — NOT PUBLISHED"), "",
               f"Official leaders: {counts[('leader','scryfall')]}",
               f"Custom leader cards: {counts[('leader','custom')]}",
               f"Regular cards: {counts[('regular','scryfall')]} ({regular_lands} front-face lands)",
@@ -284,8 +290,10 @@ def write_outputs(out, rows, sources, warnings):
               "The five ordinary basics are provisional until owner approval. Wastes and snow basics are not assumed.",
               "Publication and actual deck validator are separate gates.", "", "## Notices"]
     report += warnings or ["No name mismatch notices."]
+    report += ["", "## Rule review issues"] + (issues or ["None."])
     (out/"review.txt").write_text("\n".join(report)+"\n",encoding="utf-8")
-    (out/"initial_cube_draft.sql").write_text(generate_sql(manifest,checksum),encoding="utf-8")
+    if not issues:
+        (out/"initial_cube_draft.sql").write_text(generate_sql(manifest,checksum),encoding="utf-8")
     print("\n".join(report))
 
 def run(out, include_wastes=False):
@@ -303,14 +311,15 @@ def run(out, include_wastes=False):
     fetched=scryfall_collection([{"id":x} for x in ids])
     by_id={ident(c["id"]):c for c in fetched}
     require(set(by_id)==set(ids),"Scryfall printing IDs did not exactly match Archidekt")
-    rows=[normalize_official(by_id[x["printing_id"]],x) for x in entries]
+    issues=[]
+    rows=[normalize_official(by_id[x["printing_id"]],x,issues) for x in entries]
     warnings=[f"Name difference: {x['source_name']} -> {x['name']}" for x in rows if x["source_name"]!=x["name"]]
     basic_names=BASIC_NAMES+(["Wastes"] if include_wastes else [])
     basic_cards=scryfall_collection([{"name":n} for n in basic_names])
     require({c["name"] for c in basic_cards}==set(basic_names),"Basic land name lookup mismatch")
-    rows += [normalize_official(c,{"section":"basic"}) for c in basic_cards]
+    rows += [normalize_official(c,{"section":"basic"},issues) for c in basic_cards]
     rows += custom_cards()
-    write_outputs(out,rows,sources,warnings)
+    write_outputs(out,rows,sources,warnings,issues)
 
 def self_test():
     assert mask(["W","G"])==17
