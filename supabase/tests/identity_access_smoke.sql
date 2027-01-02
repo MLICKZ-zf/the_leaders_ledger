@@ -66,9 +66,13 @@ begin
        where account_kind='player' and cardinality(roles)=0) then
     raise exception 'FAIL: player identity or roles';
   end if;
-  if public.ledger_update_display_name('  Smoke Test  ') <> 'Smoke Test'
-     or not exists(select 1 from public.ledger_my_profile() where display_name='Smoke Test') then
-    raise exception 'FAIL: own display name update';
+  -- Write and read must be separate SQL statements: the STABLE reader
+  -- sees the snapshot at the start of its calling statement.
+  if public.ledger_update_display_name('  Smoke Test  ') is distinct from 'Smoke Test' then
+    raise exception 'FAIL: display name update returned an unexpected value';
+  end if;
+  if not exists(select 1 from public.ledger_my_profile() where display_name='Smoke Test') then
+    raise exception 'FAIL: updated display name not visible in subsequent read';
   end if;
   begin
     perform public.ledger_update_display_name(' ');
