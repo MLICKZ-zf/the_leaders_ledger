@@ -20,6 +20,11 @@ SOURCES = {"leader": (24967657, 90), "regular": (25430177, 900)}
 BASIC_NAMES = ["Plains", "Island", "Swamp", "Mountain", "Forest"]
 NS = uuid.UUID("06c803e0-a6aa-4f90-99c6-68fd869e2f11")
 MASK = {"W": 1, "U": 2, "B": 4, "R": 8, "G": 16}
+APPROVED = {
+    "82959ca2-cd96-4cca-9ce0-afb8db209860": {"allow_leader": True, "reason": "Approved Bushi Tenderfoot flip-card leader exception"},
+    "39b67a4d-6a87-41f0-a86f-b66671ccc20d": {"allow_leader": True, "allow_leader_mv": True, "prohibit_color_modifiers": True, "reason": "Approved Reaper leader-only MV exception; no color modifiers"},
+    "ec0d964e-ca2c-4252-8551-cf1916576653": {"allow_deck_mv": True, "reason": "Approved Cogwork Librarian draft and deck registration exception"},
+}
 AGENT = "TheLeadersLedger/0.1 (https://github.com/MLICKZ-zf/the_leaders_ledger)"
 
 def require(condition, message):
@@ -101,13 +106,18 @@ def normalize_official(card, source, issues):
     mana_value = card["cmc"]
     require(isinstance(mana_value, (int, float)) and 0 <= mana_value < 1000, "Invalid mana value")
     section = source["section"]
+    exception = dict(APPROVED.get(oid, {}))
+    if section == "leader" and "Legendary" in tokens and ("Vehicle" in type_line.split(" // ")[0].split(" — ")[-1].split() or "Spacecraft" in type_line.split(" // ")[0].split(" — ")[-1].split()) and card.get("power") is not None and card.get("toughness") is not None and mana_value <= 3:
+        exception = {"allow_leader": True, "reason": "Approved legendary Vehicle/Spacecraft with printed power and toughness"}
+    leader_allowed = (leader or exception.get("allow_leader", False)) and (mana_value <= 3 or exception.get("allow_leader_mv", False))
+    mv_allowed = land or mana_value <= 3 or (section == "leader" and exception.get("allow_leader_mv", False)) or (section == "regular" and exception.get("allow_deck_mv", False))
     for condition, message in [
         ("paper" in card.get("games", []), "Not a paper printing"),
-        (section != "leader" or (leader and mana_value <= 3), "Ineligible leader under current legendary-creature rule"),
+        (section != "leader" or leader_allowed, "Ineligible leader under current legendary-creature rule"),
         (section != "regular" or not leader, "Legendary creature in regular pool"),
         (section == "basic" or not basic, "Draftable basic land"),
         (section != "basic" or basic, "Supplied land is not basic"),
-        (land or mana_value <= 3, "Mana value exceeds 3")]:
+        (mv_allowed, "Mana value exceeds 3")]:
         if not condition:
             issues.append(f"{message}: {card['name']} | {section} | {type_line} | MV {mana_value}")
     faces = card.get("card_faces", [])
@@ -133,7 +143,7 @@ def normalize_official(card, source, issues):
             "layout": card.get("layout", "normal"), "faces": face_records,
             "leader_eligible": leader and mana_value <= 3, "is_land": land, "supplied_basic": section == "basic",
             "set_code": card["set"], "collector_number": card["collector_number"], "image_uri": image_uri,
-            "custom": None}
+            "custom": None, "exception": exception or None}
 
 def custom_cards():
     records = []
@@ -209,7 +219,7 @@ select * from jsonb_to_recordset({payload}::jsonb) as t(
  custom_key text, source text, name text, section text, mana_cost text, mana_value numeric,
  colors_mask smallint, identity_mask smallint, type_line text, oracle_text text, layout text,
  faces jsonb, leader_eligible boolean, is_land boolean, supplied_basic boolean,
- set_code text, collector_number text, image_uri text, custom jsonb);
+ set_code text, collector_number text, image_uri text, custom jsonb, exception jsonb);
 do $counts$
 begin
  if (select count(*) from ledger_import where source='scryfall' and section='leader') <> 90
@@ -233,6 +243,12 @@ insert into ledger.custom_card_rules(card_revision_id,card_id,kind,added_color_m
  from ledger_import where source='custom';
 insert into ledger.ruleset_versions(id,version_label,validation_revision)
  values('{rules}','1.0.0','registration-v1-planned');
+insert into ledger.card_rule_exceptions(ruleset_id,card_id,allow_leader,allow_leader_mv,allow_deck_mv,prohibit_color_modifiers,reason)
+ select '{rules}',id,coalesce((exception->>'allow_leader')::boolean,false),
+ coalesce((exception->>'allow_leader_mv')::boolean,false),
+ coalesce((exception->>'allow_deck_mv')::boolean,false),
+ coalesce((exception->>'prohibit_color_modifiers')::boolean,false),exception->>'reason'
+ from ledger_import where exception is not null and exception <> 'null'::jsonb;
 insert into ledger.cube_versions(id,ruleset_id,version_label,manifest_digest,notes)
  values('{version}','{rules}','1.0.0',{manifest_id},'Initial imported draft; review before publication.');
 insert into ledger.cube_version_cards(cube_version_id,card_id,card_revision_id,printing_id,section)
@@ -287,9 +303,10 @@ def write_outputs(out, rows, sources, warnings, issues):
               f"Manifest SHA-256: {checksum}", "",
               "Review inventory.csv, including original category labels and exact printings.",
               "Review custom card transcriptions in manifest.json; custom MV 0 and empty mana cost are storage placeholders, not printed costs.",
-              "The five ordinary basics are provisional until owner approval. Wastes and snow basics are not assumed.",
+              "The five ordinary basics are approved. Wastes and snow basics are excluded.",
               "Publication and actual deck validator are separate gates.", "", "## Notices"]
     report += warnings or ["No name mismatch notices."]
+    report += ["", "## Approved exceptions"] + [x["name"]+": "+x["exception"]["reason"] for x in rows if x.get("exception")]
     report += ["", "## Rule review issues"] + (issues or ["None."])
     (out/"review.txt").write_text("\n".join(report)+"\n",encoding="utf-8")
     if not issues:
@@ -314,7 +331,8 @@ def run(out, include_wastes=False):
     issues=[]
     rows=[normalize_official(by_id[x["printing_id"]],x,issues) for x in entries]
     warnings=[f"Name difference: {x['source_name']} -> {x['name']}" for x in rows if x["source_name"]!=x["name"]]
-    basic_names=BASIC_NAMES+(["Wastes"] if include_wastes else [])
+    require(not include_wastes, "Wastes is not approved in ruleset 1.0.0")
+    basic_names=BASIC_NAMES
     basic_cards=scryfall_collection([{"name":n} for n in basic_names])
     require({c["name"] for c in basic_cards}==set(basic_names),"Basic land name lookup mismatch")
     rows += [normalize_official(c,{"section":"basic"},issues) for c in basic_cards]
